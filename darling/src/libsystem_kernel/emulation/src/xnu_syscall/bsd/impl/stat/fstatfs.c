@@ -73,7 +73,10 @@ long sys_fstatfs64(int fd, struct bsd_statfs64* buf)
 		path[ret] = 0;
 
 	if (path[0] == '/')
+	{
 		statfs_fill_mount_info(path, lst.st_dev, buf);
+		statfs_root_volume_flags(path, NULL, buf);
+	}
 	else
 	{
 		buf->f_mntonname[0] = 0;

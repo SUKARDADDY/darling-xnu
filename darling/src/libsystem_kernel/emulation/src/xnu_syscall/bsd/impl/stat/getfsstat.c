@@ -151,6 +151,7 @@ long sys_getfsstat64(struct bsd_statfs64* buf, int bufsize, int flags)
 				char lpath[1024];
 				strlcpy(lpath, buf[count].f_mntonname, sizeof(lpath));
 				statfs_mount_path_to_darling(lpath, buf[count].f_mntonname, sizeof(buf[count].f_mntonname));
+				statfs_root_volume_flags(lpath, NULL, &buf[count]);
 			}
 		}
 
@@ -196,6 +197,7 @@ long sys_getfsstat64(struct bsd_statfs64* buf, int bufsize, int flags)
 				statfs_fill_mount_info(root, 0, &buf[count]);
 				buf[count].f_fsid = (unsigned int) dev;
 				statfs_mount_path_to_darling(root, buf[count].f_mntonname, sizeof(buf[count].f_mntonname));
+				statfs_root_volume_flags(root, NULL, &buf[count]);
 			}
 			count++;
 		}

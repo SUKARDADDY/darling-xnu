@@ -17,5 +17,8 @@ void statfs_unescape_mount_path(char* s);
 void statfs_short_mntfrom(char* name, __SIZE_TYPE__ size); // x86Sim
 void statfs_mac_fstypename(char* name, __SIZE_TYPE__ size); // x86Sim
 void statfs_mount_path_to_darling(const char* linux_path, char* out, unsigned long outsize);
+// x86Sim: MNT_ROOTFS for a path on the guest's root volume; to an arm64 iOS-simulator process also MNT_RDONLY unless
+// it is on macOS's data volume (after statfs_fill_mount_info / the f_mntonname in the prefix view)
+void statfs_root_volume_flags(const char* linux_path, const char* asked, struct bsd_statfs64* buf);
 
 #endif // LINUX_STATFS_H

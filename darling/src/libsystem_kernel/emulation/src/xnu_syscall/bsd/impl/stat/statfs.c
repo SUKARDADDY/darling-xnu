@@ -1,5 +1,6 @@
 #include <darling/emulation/xnu_syscall/bsd/impl/stat/statfs.h>
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <sys/fcntl.h>
 #include <sys/errno.h>
@@ -204,6 +205,64 @@ int statfs_extra_root(int i, char* out, unsigned long outsize, unsigned long lon
 	return 0;
 }
 
+// x86Sim: the guest's "/" as a Mac shows it to Apple's simulator. macOS's "/" is the sealed system volume, read-only;
+// the writable data volume is reached through the folders /usr/share/firmlinks names (and /var, /tmp, /etc, which are
+// links into /private). Darling's "/" is one writable overlay, so statfs said that every path there was writable and
+// none was on the root volume: a game's integrity check read the writable "/" as a jailbroken device (x86sim#264).
+// A path on the guest's root volume reports MNT_ROOTFS. To an arm64 iOS-simulator process (darling_x86sim_arm64, as
+// sysctl_hw.c's CPU identity) it is also MNT_RDONLY unless it is in one of those folders. Darling's own macOS processes
+// keep a writable "/": its launchd (launchctl's do_potential_fsck) runs fsck on a read-only root and halts the
+// container when that fails. Only the answer changes: writes there work as before.
+#define STATFS_MNT_RDONLY 0x00000001
+#define STATFS_MNT_ROOTFS 0x00004000
+#ifndef VARIANT_DYLD
+extern bool darling_x86sim_arm64;
+#define STATFS_X86SIM_ARM64() (darling_x86sim_arm64)
+#else
+#define STATFS_X86SIM_ARM64() 0
+#endif
+
+// /var, /tmp and /etc are links into /private on a Mac; a prefix's upper layer can hold /var as a directory
+static const char* const statfs_data_folders[] = {
+	"/private", "/var", "/tmp", "/etc", "/Users", "/Library", "/Applications", "/Volumes", "/cores", "/opt",
+	"/AppleInternal",
+	"/System/Volumes/Data", "/System/Library/Caches", "/System/Library/Assets", "/System/Library/AssetsV2",
+	"/System/Library/PreinstalledAssets", "/System/Library/PreinstalledAssetsV2", "/System/Library/Speech",
+	"/System/Library/CoreAnalytics", "/System/Library/CoreServices/CoreTypes.bundle/Contents/Library",
+	"/usr/local", "/usr/libexec/cups", "/usr/share/snmp",
+};
+
+static int statfs_in_data_folder(const char* guest_path)
+{
+	for (unsigned long i = 0; i < sizeof(statfs_data_folders) / sizeof(statfs_data_folders[0]); i++)
+	{
+		int len = strlen(statfs_data_folders[i]);
+		if (strncmp(guest_path, statfs_data_folders[i], len) == 0 && (guest_path[len] == '/' || guest_path[len] == 0))
+			return 1;
+	}
+	return 0;
+}
+
+// asked: the path as the caller gave it (NULL: none). /System/Volumes/Data, the data volume's own mount point, is a link
+// to "/" in Darling's tree: it is judged by that name, not by where it leads
+void statfs_root_volume_flags(const char* linux_path, const char* asked, struct bsd_statfs64* buf)
+{
+	struct vchroot_unexpand_args ua;
+
+	if (buf->f_mntonname[0] != '/' || buf->f_mntonname[1] != 0)
+		return;
+	buf->f_flags |= STATFS_MNT_ROOTFS;
+	if (!STATFS_X86SIM_ARM64())
+		return;
+	if (asked != NULL && asked[0] == '/' && statfs_in_data_folder(asked))
+		return;
+	strlcpy(ua.path, linux_path, sizeof(ua.path));
+	if (vchroot_unexpand(&ua) < 0)
+		return;
+	if (!statfs_in_data_folder(ua.path))
+		buf->f_flags |= STATFS_MNT_RDONLY;
+}
+
 // Fills mount point, fs type and source of the mount holding linux_path (a Linux path).
 void statfs_fill_mount_info(const char* linux_path, unsigned long long dev, struct bsd_statfs64* buf)
 {
@@ -309,5 +368,6 @@ long sys_statfs64(const char* path, struct bsd_statfs64* buf)
 		lst.st_dev = 0;
 
 	statfs_fill_mount_info(vc.path, lst.st_dev, buf);
+	statfs_root_volume_flags(vc.path, path, buf);
 	return 0;
 }
