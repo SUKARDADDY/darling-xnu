@@ -979,6 +979,7 @@ extern void __simple_fprintf(int fd, const char* format, ...);
  * A servicer that calls kevent_id with an event list receives queued events.
  */
 #define WL_MAX 256
+// the events a servicer is handed at most in one batch (after the thread request)
 #define WL_EVENTS 64
 #define WL_WAITERS 64
 
@@ -1003,8 +1004,16 @@ struct workloop
 	// cleared by NOTE_WL_END_OWNERSHIP from that thread. No servicer runs while set.
 	uint32_t owner;
 	struct kevent_qos_s request;
+	// x86Sim (#724): the events queued for the next servicer, as many as come. This was a fixed array of WL_EVENTS
+	// and the manager dropped every event past it: a burst of process exits (jetsam SIGKILLing ~40 idle daemons in
+	// one sweep, two EVFILT_PROC knotes on each) overflowed launchd_sim's workloop while it was being serviced, the
+	// NOTE_EXITs past 64 were lost, and the daemons whose exits launchd_sim never saw stayed zombies it still called
+	// running, whose Mach services hung their clients' sync XPC. XNU queues a knote's activation on the knote itself,
+	// with no limit. The array grows (wl_pending_room_locked); a batch still takes at most WL_EVENTS (wl_bind_locked)
+	// and the rest waits for the next one.
 	int npending;
-	struct kevent_qos_s pending[WL_EVENTS];
+	int pending_cap;
+	struct kevent_qos_s* pending;
 	struct wq_kevent_data data;
 	struct wl_batch batch;
 };
@@ -1035,6 +1044,29 @@ extern long sys_getpid(void);
 	} while (0)
 
 static void wl_returned(struct wq_kevent_data* data);
+
+void* __darling_kqueue_realloc(void* ptr, size_t size);
+
+// x86Sim (#724): room for `n` more queued events on the workloop (its pending array grown as needed); false only
+// when that memory can't be had. Called with wl_lock held (the kqueue allocator takes only its own lock).
+static bool wl_pending_room_locked(struct workloop* wl, int n)
+{
+	int cap = wl->pending_cap;
+	struct kevent_qos_s* grown;
+
+	if (wl->npending + n <= cap)
+		return true;
+	if (cap == 0)
+		cap = WL_EVENTS;
+	while (cap < wl->npending + n)
+		cap *= 2;
+	grown = __darling_kqueue_realloc(wl->pending, cap * sizeof(struct kevent_qos_s));
+	if (grown == NULL)
+		return false;
+	wl->pending = grown;
+	wl->pending_cap = cap;
+	return true;
+}
 
 // mach_port_name_t of a thread as libdispatch stores it in dq_state, low 2 bits masked
 static uint32_t wl_port_mask(uint64_t name)
@@ -1107,9 +1139,12 @@ static bool wl_bind_locked(struct workloop* wl)
 		ev->flags &= ~(EV_ADD | EV_DELETE | EV_ERROR | EV_RECEIPT);
 		ev->data = 0;
 	}
-	memmove(&wl->batch.events[n], wl->pending, wl->npending * sizeof(struct kevent_qos_s));
-	n += wl->npending;
-	wl->npending = 0;
+	// x86Sim (#724): a batch holds WL_EVENTS; the rest stays queued for the next one (bound when this servicer returns)
+	int take = wl->npending < WL_EVENTS ? wl->npending : WL_EVENTS;
+	memmove(&wl->batch.events[n], wl->pending, take * sizeof(struct kevent_qos_s));
+	memmove(wl->pending, &wl->pending[take], (wl->npending - take) * sizeof(struct kevent_qos_s));
+	n += take;
+	wl->npending -= take;
 
 	wl->batch.id = wl->id;
 	wl->data = (struct wq_kevent_data) {
@@ -1196,11 +1231,11 @@ static void wl_post_event(uint64_t id, const struct kevent_qos_s* ev)
 	wl = wl_get_locked(id);
 	if (wl != NULL)
 	{
-		if (wl->npending < WL_EVENTS)
+		if (wl_pending_room_locked(wl, 1))
 			wl->pending[wl->npending++] = *ev;
 		else
 		{
-			WLLOG("workloop 0x%llx: event queue full\n", (unsigned long long) id);
+			WLLOG("workloop 0x%llx: no memory to queue an event (%d queued)\n", (unsigned long long) id, wl->npending);
 			wq_late_msg_drop(ev);
 		}
 		request = wl_bind_locked(wl);
@@ -1237,8 +1272,8 @@ static void wl_returned(struct wq_kevent_data* data)
 		wl->owner = 0;
 	if (nerr > 0)
 	{
-		if (nerr > WL_EVENTS - wl->npending)
-			nerr = WL_EVENTS - wl->npending;
+		if (!wl_pending_room_locked(wl, nerr))
+			nerr = wl->pending_cap - wl->npending;
 		memmove(&wl->pending[nerr], wl->pending, wl->npending * sizeof(struct kevent_qos_s));
 		memmove(wl->pending, errors, nerr * sizeof(struct kevent_qos_s));
 		wl->npending += nerr;
