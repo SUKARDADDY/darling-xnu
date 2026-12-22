@@ -549,6 +549,10 @@ static sysctl_handler(handle_secure_kernel)
 // Whether the system runs under a hypervisor: 1 if so, 0 on bare metal (and
 // on architectures without a way to tell); read-only. On x86 this is the
 // hypervisor-present bit (CPUID leaf 1, ECX bit 31).
+// x86Sim (#733): 0 in a simulator process, as on the reference Mac (a Mac mini M1, bare metal), whatever the Linux
+// host runs on. Under WSL 2 (Hyper-V) the bit is set: Espresso then logged "VM detected" and swapped the engine Vision
+// asks for its face networks (eng=5) for its CPU one, which Apple's simulator never runs (it answers VNError 9 there),
+// and the process died in CPUFP16Engine's kernels.
 static sysctl_handler(handle_hv_vmm_present)
 {
 	int present = 0;
@@ -566,9 +570,12 @@ static sysctl_handler(handle_hv_vmm_present)
 		return -ENOMEM;
 
 #if defined(__i386__) || defined(__x86_64__)
-	unsigned int eax = 1, ebx, ecx = 0, edx;
-	__asm__ volatile ("cpuid" : "+a" (eax), "=b" (ebx), "+c" (ecx), "=d" (edx));
-	present = (ecx >> 31) & 1;
+	if (!x86sim_simulator_process())
+	{
+		unsigned int eax = 1, ebx, ecx = 0, edx;
+		__asm__ volatile ("cpuid" : "+a" (eax), "=b" (ebx), "+c" (ecx), "=d" (edx));
+		present = (ecx >> 31) & 1;
+	}
 #endif
 
 	*(int*) old = present;
