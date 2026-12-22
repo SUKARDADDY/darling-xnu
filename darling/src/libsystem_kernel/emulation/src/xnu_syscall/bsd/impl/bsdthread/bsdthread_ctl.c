@@ -27,15 +27,25 @@ static long set_self_voucher(mach_port_name_t voucher)
 	return status == KERN_SUCCESS ? 0 : -ENOENT;
 }
 
+// libdispatch calls this for most work items, and mostly with the QoS the thread has already. Only this call changes
+// what darlingserver keeps, so the thread remembers it and asks only for another one.
 static long set_self_qos(pthread_priority_t priority)
 {
-	int status = dserver_rpc_thread_set_requested_qos(_pthread_priority_thread_qos(priority),
-			_pthread_priority_relpri(priority));
+	const thread_qos_t qos = _pthread_priority_thread_qos(priority);
+	const int relpri = _pthread_priority_relpri(priority);
+	void* const wanted = (void*)(uintptr_t)(1u << 16 | qos << 8 | (uint8_t)relpri); // never 0, a new thread's value
+	if (_pthread_getspecific_direct(__PTK_DARLING_SELF_QOS) == wanted)
+		return 0;
+
+	int status = dserver_rpc_thread_set_requested_qos(qos, relpri);
 	if (status < 0)
 		return errno_linux_to_bsd(status);
 	if (status == KERN_TERMINATED)
 		return -ESRCH;
-	return status == KERN_SUCCESS ? 0 : -EINVAL;
+	if (status != KERN_SUCCESS)
+		return -EINVAL;
+	_pthread_setspecific_direct(__PTK_DARLING_SELF_QOS, wanted);
+	return 0;
 }
 
 static long qos_max_parallelism(thread_qos_t qos, uintptr_t flags)

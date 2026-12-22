@@ -14,6 +14,7 @@ extern int strncmp(const char* s1, const char* s2, __SIZE_TYPE__ n); // x86Sim
 #include <darling/emulation/common/simple.h>
 #include <darling/emulation/conversion/dirent/getdirentries.h>
 #include <darling/emulation/conversion/fcntl/open.h>
+#include <darling/emulation/xnu_syscall/bsd/helper/misc/executable_path.h>
 #include <darling/emulation/xnu_syscall/bsd/helper/misc/readline.h>
 #include <darling/emulation/linux_premigration/elfcalls_wrapper.h>
 #include <darling/emulation/xnu_syscall/bsd/helper/misc/host_platform.h>
@@ -268,15 +269,13 @@ static const char* path_basename(const char* path)
 bool darling_process_name(int pid, char* out, unsigned long size)
 {
 	char path[1024];
-	uint64_t fullLength = 0;
 	const char* base = "";
 
 	if (size == 0)
 		return false;
 	// The Mach-O executable darlingserver recorded for the process (inherited by forked children)...
-	if (dserver_rpc_get_executable_path(pid, path, sizeof(path), &fullLength) != 0)
+	if (executable_path(pid, path, sizeof(path)) != 0)
 		return false; // darlingserver does not know it: host process or already gone
-	path[sizeof(path) - 1] = '\0';
 	base = path_basename(path);
 	// ...or, when a registered guest has none yet, argv[0] from its command line.
 	if (*base == '\0') {
