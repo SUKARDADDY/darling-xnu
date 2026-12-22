@@ -34,6 +34,7 @@
 #include <darling/emulation/xnu_syscall/bsd/helper/misc/readline.h>
 #include <darling/emulation/linux_premigration/elfcalls_wrapper.h>
 #include <darling/emulation/linux_premigration/vchroot_expand.h>
+#include <darling/emulation/xnu_syscall/bsd/helper/misc/executable_path.h>
 #include <darling/emulation/xnu_syscall/bsd/helper/misc/sysctl_proc.h>
 #include <darling/emulation/xnu_syscall/mach/impl/mach_time.h>
 #include <darling/emulation/linux_premigration/elfcalls_wrapper.h>
@@ -1678,13 +1679,12 @@ static long _proc_pidfdinfo(int32_t pid, uint32_t flavor, int fd, void* buffer, 
 static long _proc_pidinfo_pathinfo(int32_t pid, void* buffer, int32_t bufsize)
 {
 	struct vchroot_unexpand_args args;
-	uint64_t fullLength;
 
-	int rv = dserver_rpc_get_executable_path(pid, args.path, sizeof(args.path), &fullLength);
+	int rv = executable_path(pid, args.path, sizeof(args.path));
 
 	if (rv < 0) 
 	{
-		__simple_printf("dserver_rpc_get_executable_path failed internally: %d\n", rv);
+		__simple_printf("executable_path failed internally: %d\n", rv);
 		__simple_abort();
 	}
 	else if (rv > 0) 
