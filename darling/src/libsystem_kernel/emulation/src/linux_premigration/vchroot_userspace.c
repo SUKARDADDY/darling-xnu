@@ -1455,9 +1455,20 @@ int vchroot_fdpath(struct vchroot_fdpath_args* args)
 // under it is the same path in the prefix. A program whose working directory is the host's /home/me/src sees
 // /home/me/src (as the paths it was given name it), not /Volumes/SystemRoot/home/me/src, which SwiftLint's
 // excluded paths (from a /home/... config path) never matched.
+// Not for an arm64 iOS-simulator process: F_GETPATH and a mount point (statfs) name no symlink on macOS, and lsd goes
+// from a file up to its volume's mount point. With the phone's data on a disk mounted at /data it was given the link
+// "/data" for that, never got there and started over for good: no home screen (x86sim#630).
+#if !defined(TEST) && !defined(VARIANT_DYLD)
+extern bool darling_x86sim_arm64;
+#define VCH_X86SIM_ARM64() (darling_x86sim_arm64)
+#else
+#define VCH_X86SIM_ARM64() 0
+#endif
 static bool vch_top_linked(const char* top, size_t len)
 {
 	char link[4096], target[sizeof(EXIT_PATH) + 256];
+	if (VCH_X86SIM_ARM64())
+		return false;
 	if (len == 0 || len > 255 || prefix_path_len + 1 + len >= sizeof(link))
 		return false;
 	memcpy(link, prefix_path, prefix_path_len);
