@@ -39,7 +39,12 @@ void kqueue_closed_fd(int fd)
 int guard_table_check(int fd, guard_flags_t flags) { return fd == guarded_fd && flags == guard_flag_prevent_close; }
 void __simple_kprintf(const char* format, ...) { (void)format; }
 void bpf_device_close(int fd) { (void)fd; }
-void nosigpipe_close(int fd) { (void)fd; }
+void socket_nosigpipe_close(int fd) { (void)fd; }
+// socktables.h: none of the tables is in use
+volatile int route_socket_count, socket_entries_used, nosigpipe_fds;
+void route_socket_close(int fd) { (void)fd; }
+void socket_errors_close(int fd) { (void)fd; }
+void sockextra_closed(int fd) { (void)fd; }
 void select_fd_closed(int fd) { (void)fd; }
 void sockopt_extra_closed(int fd) { (void)fd; }
 bool pthread_testcancel_presyscall(void) { return false; }
