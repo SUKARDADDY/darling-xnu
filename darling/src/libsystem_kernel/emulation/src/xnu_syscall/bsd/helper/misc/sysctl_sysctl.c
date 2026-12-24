@@ -1,3 +1,4 @@
+#include <darling/emulation/xnu_syscall/bsd/helper/misc/process_facts.h>
 #include <darling/emulation/xnu_syscall/bsd/helper/misc/sysctl_sysctl.h>
 
 #include <mach/machine.h>
@@ -30,7 +31,7 @@ sysctl_handler(handle_proc_cputype)
 		return -ENOENT;
 
 	bool is64bit;
-	if (dserver_rpc_task_is_64_bit(name[2], &is64bit) < 0) {
+	if (process_is_64_bit(name[2], &is64bit) < 0) {
 		return -ENOENT;
 	}
 

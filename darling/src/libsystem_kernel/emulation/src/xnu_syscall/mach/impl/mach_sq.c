@@ -77,6 +77,11 @@ void mach_sq_postfork_child(void)
 {
 }
 
+const uint32_t* mach_sq_name_ended(mach_port_name_t name)
+{
+	return NULL;
+}
+
 #else // !VARIANT_DYLD
 
 #define SQ_FUTEX_WAIT_BITSET      9
@@ -151,6 +156,11 @@ static inline bool sq_ready(void)
 {
 	return __atomic_load_n(&sq_state, __ATOMIC_ACQUIRE) == SQ_STATE_READY &&
 		(__atomic_load_n(&sq_view.s->hdr.flags, __ATOMIC_ACQUIRE) & DSQ_FLAG_POISONED) == 0;
+}
+
+const uint32_t* mach_sq_name_ended(mach_port_name_t name)
+{
+	return sq_ready() ? dsq_name_ended(&sq_view, name) : NULL;
 }
 
 static void* sq_map(int fd, unsigned long size, int prot)
