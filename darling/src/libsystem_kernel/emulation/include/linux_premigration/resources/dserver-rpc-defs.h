@@ -136,6 +136,13 @@ static long int dserver_rpc_hooks_send_message(int socket, const dserver_rpc_hoo
 #define DSERVER_RPC_SPIN_PAUSES 8
 extern int __dserver_rpc_spin;
 
+#ifndef VARIANT_DYLD
+// x86Sim: called with the address and length of what darlingserver maps into the process where it likes (a message's
+// out-of-line data, vm_read's copy). A program with 16K pages frees that in whole pages of its own; its translator sets
+// this and frees no more than was mapped. Runs in signal handlers too.
+extern void (*__darling_server_mapped)(uint64_t address, uint64_t length);
+#endif
+
 static long int dserver_rpc_hooks_receive_message(int socket, dserver_rpc_hooks_msghdr_t* out_message) {
 	long int ret = 0;
 	// recvmsg() shrinks msg_controllen to the size of the control data it received. after an S2C call, restore it
@@ -220,6 +227,10 @@ retry:
 						reply.address = (uint64_t)-1;
 					} else {
 						reply.address = call_ret;
+#ifndef VARIANT_DYLD
+						if (__darling_server_mapped != NULL && mmap_call->address == 0)
+							__darling_server_mapped(call_ret, mmap_call->length);
+#endif
 					}
 
 #ifdef __NR_socketcall

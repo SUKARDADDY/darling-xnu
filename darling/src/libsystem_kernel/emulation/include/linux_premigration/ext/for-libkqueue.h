@@ -20,6 +20,11 @@ int _dup_4libkqueue(int fd);
 VISIBLE
 int _internal_fd_4libkqueue(int fd);
 
+// How many signal handlers of the program have run on this thread: a wait that a signal ended goes on if none did (the
+// signal was one of Darling's own), and returns EINTR otherwise.
+VISIBLE
+unsigned long _signal_handlers_run_4libkqueue(void);
+
 // x86Sim: from willi/darling-xnu#8 (EVFILT_SOCK)
 // EVFILT_SOCK (libkqueue's src/linux/socket.c) and the socket filters' error reports: a socket as XNU's
 // filt_sockev_common sees it, derived from the Linux socket (sostate.h).

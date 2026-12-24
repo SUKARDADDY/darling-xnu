@@ -22,6 +22,10 @@
 
 int __dserver_rpc_spin = DSERVER_RPC_SPIN_DEFAULT;
 
+#ifndef VARIANT_DYLD
+VISIBLE void (*__darling_server_mapped)(uint64_t address, uint64_t length);
+#endif
+
 #ifdef LINUX_ABI_GUEST_BIG_ENDIAN
 
 #define RPC_MAX_IOVECS 4

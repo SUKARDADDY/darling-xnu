@@ -36,6 +36,10 @@ int _internal_fd_4libkqueue(int fd) {
 	return darling_internal_fd(fd);
 };
 
+unsigned long _signal_handlers_run_4libkqueue(void) {
+	return sigexc_handlers_run();
+};
+
 // x86Sim: from willi/darling-xnu#8: EVFILT_SOCK's view of a socket (sostate.h)
 int _socket_state_4libkqueue(int fd, struct socket_state_4libkqueue* state) {
 	return socket_state(fd, state);
