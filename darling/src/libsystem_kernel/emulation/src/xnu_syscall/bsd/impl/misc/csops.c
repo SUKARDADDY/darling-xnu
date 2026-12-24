@@ -6,7 +6,7 @@
 
 #include <darling/emulation/conversion/duct_errno.h>
 #include <darling/emulation/common/base.h>
-#include <darling/emulation/xnu_syscall/bsd/helper/misc/executable_path.h>
+#include <darling/emulation/xnu_syscall/bsd/helper/misc/process_facts.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/mman/mman.h>
 #include <darling/emulation/conversion/fcntl/open.h>
 #include <darling/emulation/linux_premigration/linux-syscalls/linux.h>

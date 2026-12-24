@@ -148,7 +148,7 @@ set(xnu_syscall_bsd_sources
 	src/xnu_syscall/bsd/helper/misc/binpref.c
 	src/xnu_syscall/bsd/helper/misc/nofile_limit.c
 	src/xnu_syscall/bsd/helper/misc/posix_ipc_name.c
-	src/xnu_syscall/bsd/helper/misc/executable_path.c
+	src/xnu_syscall/bsd/helper/misc/process_facts.c
 	src/xnu_syscall/bsd/helper/misc/host_platform.c
 	src/xnu_syscall/bsd/helper/misc/platform_identity.c
 	src/xnu_syscall/bsd/helper/misc/sysctl_hw.c

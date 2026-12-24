@@ -14,17 +14,30 @@
 
 #include <darling/emulation/conversion/errno.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/misc/sysctl.h>
+#include <darling/emulation/xnu_syscall/mach/impl/mach_sq.h>
 #include <darlingserver/rpc.h>
 
 #include <pthread/bsdthread_private.h>
 #include <pthread/priority_private.h>
 
+// libdispatch also sets the voucher the thread has already. Then there is nothing to do as long as the name has been a
+// send right all the time since: it still names the voucher darlingserver keeps for the thread.
 static long set_self_voucher(mach_port_name_t voucher)
 {
+	const uint32_t* ended = mach_sq_name_ended(voucher);
+	const uintptr_t count = ended != NULL ? (uintptr_t)__atomic_load_n(ended, __ATOMIC_ACQUIRE) + 1 : 0;
+	if (count != 0 && (uintptr_t)_pthread_getspecific_direct(__PTK_DARLING_SELF_VOUCHER_COUNT) == count &&
+			(uintptr_t)_pthread_getspecific_direct(__PTK_DARLING_SELF_VOUCHER) == voucher)
+		return 0;
+
 	int status = dserver_rpc_thread_set_voucher(voucher);
 	if (status < 0)
 		return errno_linux_to_bsd(status);
-	return status == KERN_SUCCESS ? 0 : -ENOENT;
+	if (status != KERN_SUCCESS)
+		return -ENOENT;
+	_pthread_setspecific_direct(__PTK_DARLING_SELF_VOUCHER, (void*)(uintptr_t)voucher);
+	_pthread_setspecific_direct(__PTK_DARLING_SELF_VOUCHER_COUNT, (void*)count);
+	return 0;
 }
 
 // libdispatch calls this for most work items, and mostly with the QoS the thread has already. Only this call changes

@@ -14,7 +14,7 @@ extern int strncmp(const char* s1, const char* s2, __SIZE_TYPE__ n); // x86Sim
 #include <darling/emulation/common/simple.h>
 #include <darling/emulation/conversion/dirent/getdirentries.h>
 #include <darling/emulation/conversion/fcntl/open.h>
-#include <darling/emulation/xnu_syscall/bsd/helper/misc/executable_path.h>
+#include <darling/emulation/xnu_syscall/bsd/helper/misc/process_facts.h>
 #include <darling/emulation/xnu_syscall/bsd/helper/misc/readline.h>
 #include <darling/emulation/linux_premigration/elfcalls_wrapper.h>
 #include <darling/emulation/xnu_syscall/bsd/helper/misc/host_platform.h>
@@ -208,7 +208,7 @@ int _sysctl_proc(int what, int flag, struct kinfo_proc* out, unsigned long* bufl
 			else
 			{
 				bool is_64_bit;
-				if (dserver_rpc_task_is_64_bit(__simple_atoi(dent->d_name, NULL), &is_64_bit) >= 0 || proc_is_zombie(dent->d_name))
+				if (process_is_64_bit(__simple_atoi(dent->d_name, NULL), &is_64_bit) >= 0 || proc_is_zombie(dent->d_name))
 					nproc++;
 			}
 
@@ -412,7 +412,7 @@ void darling_process_uidgid(int pid, int* uid, int* gid)
 	// Read-only: the credentials the target's audit token carries. Ids are unsigned, so a
 	// negative value is a real id (nobody is -2): only the reply code says whether they are valid.
 	// An unknown or dead target falls back to our own credentials.
-	if (dserver_rpc_process_uidgid(pid, &target_uid, &target_gid) == 0)
+	if (process_uidgid(pid, &target_uid, &target_gid) == 0)
 	{
 		*uid = target_uid;
 		*gid = target_gid;
@@ -494,7 +494,7 @@ static struct kinfo_proc_chain* load_proc(const char* name, int what, int flag)
 	kinfo->kinfo.kp_proc.p_pid = __simple_atoi(name, NULL);
 
 	bool is_64_bit;
-	if (dserver_rpc_task_is_64_bit(kinfo->kinfo.kp_proc.p_pid, &is_64_bit) < 0) {
+	if (process_is_64_bit(kinfo->kinfo.kp_proc.p_pid, &is_64_bit) < 0) {
 		if (!proc_is_zombie(name))
 			goto retnull;
 		is_64_bit = true;
@@ -643,7 +643,7 @@ static void free_chain(struct kinfo_proc_chain* chain)
 int _sysctl_procargs(int pid, char* buf, unsigned long* buflen)
 {
 	bool is_64_bit;
-	if (dserver_rpc_task_is_64_bit(pid, &is_64_bit) < 0)
+	if (process_is_64_bit(pid, &is_64_bit) < 0)
 		return -ESRCH;
 
 	char path[56];

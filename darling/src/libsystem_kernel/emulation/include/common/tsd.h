@@ -16,5 +16,7 @@
 
 // Past Darling's ten keys and the simulator's (210 - 229); 230 is libpthread's __PTK_DARLING_RPC_RING.
 #define __PTK_DARLING_SELF_QOS            231 // the QoS bsdthread_ctl last gave this thread (bsdthread_ctl.c)
+#define __PTK_DARLING_SELF_VOUCHER        232 // the voucher name bsdthread_ctl last gave this thread, and
+#define __PTK_DARLING_SELF_VOUCHER_COUNT  233 // its mach_sq_name_ended() count at that time plus one; 0: not known
 
 #endif // _DARLING_EMULATION_TSD_H_

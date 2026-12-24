@@ -102,7 +102,9 @@ long sys_fork(void)
 		dserver_ring_postfork_child();
 		psynch_inproc_postfork_child(&psynch_sigmask);
 		mach_sq_postfork_child();
-		_pthread_setspecific_direct(__PTK_DARLING_SELF_QOS, NULL); // darlingserver's thread for it is a new one
+		// darlingserver's thread for it is a new one
+		_pthread_setspecific_direct(__PTK_DARLING_SELF_QOS, NULL);
+		_pthread_setspecific_direct(__PTK_DARLING_SELF_VOUCHER_COUNT, NULL);
 
 		/* release the maximum-protection table lock if another, now-gone
 		 * thread held it when we forked (see mman.c). */

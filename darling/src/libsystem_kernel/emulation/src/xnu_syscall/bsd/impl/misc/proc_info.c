@@ -34,7 +34,7 @@
 #include <darling/emulation/xnu_syscall/bsd/helper/misc/readline.h>
 #include <darling/emulation/linux_premigration/elfcalls_wrapper.h>
 #include <darling/emulation/linux_premigration/vchroot_expand.h>
-#include <darling/emulation/xnu_syscall/bsd/helper/misc/executable_path.h>
+#include <darling/emulation/xnu_syscall/bsd/helper/misc/process_facts.h>
 #include <darling/emulation/xnu_syscall/bsd/helper/misc/sysctl_proc.h>
 #include <darling/emulation/xnu_syscall/mach/impl/mach_time.h>
 #include <darling/emulation/linux_premigration/elfcalls_wrapper.h>
@@ -671,7 +671,7 @@ static long _proc_pidinfo_shortbsdinfo(int32_t pid, void* buffer, int32_t bufsiz
 
 	// 32/64 bit detection
 	bool is_64_bit;
-	if (dserver_rpc_task_is_64_bit(pid, &is_64_bit) < 0) {
+	if (process_is_64_bit(pid, &is_64_bit) < 0) {
 		is_64_bit = false;
 	}
 	// <sys/proc_info.h>: pbsi_flags carries PROC_FLAG_* values, and PROC_FLAG_LP64 (0x10) marks a 64-bit process.
