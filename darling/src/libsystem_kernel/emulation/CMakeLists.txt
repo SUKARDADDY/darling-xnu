@@ -437,6 +437,7 @@ set(xnu_syscall_mach_sources
 	src/xnu_syscall/mach/impl/mach_traps.c
 	src/xnu_syscall/mach/impl/mach_msg_order.c
 	src/xnu_syscall/mach/impl/mach_sq.c
+	src/xnu_syscall/mach/impl/mach_lazy_set.c
 	${CMAKE_SOURCE_DIR}/src/external/darlingserver/sq/mach-sq.c
 )
 

@@ -20,6 +20,7 @@
 #include <darling/emulation/common/simple.h>
 #include <darling/emulation/conversion/duct_errno.h>
 #include <darling/emulation/conversion/mman/duct_mman.h>
+#include <darling/emulation/xnu_syscall/mach/impl/mach_lazy_set.h>
 #include <darling/emulation/xnu_syscall/mach/impl/mach_sq.h>
 #include <darling/emulation/xnu_syscall/mach/impl/mach_time.h>
 #include <darling/emulation/xnu_syscall/mach/impl/mach_msg_order.h>
@@ -125,7 +126,7 @@ static int ool_free_collect(const mach_msg_header_t* msg, mach_msg_size_t send_s
 #endif
 }
 
-mach_msg_return_t mach_msg_overwrite_aux_trap_impl(
+static mach_msg_return_t mach_msg_overwrite_aux(
 				mach_msg_header_t *msg,
 				mach_msg_option_t option,
 				mach_msg_size_t send_size,
@@ -224,6 +225,30 @@ retry:
 	}
 
 	return code;
+}
+
+// Every message of the task passes here: mach_msg(), mach_msg_overwrite(), mach_msg2() and the traps themselves.
+mach_msg_return_t mach_msg_overwrite_aux_trap_impl(
+				mach_msg_header_t *msg,
+				mach_msg_option_t option,
+				mach_msg_size_t send_size,
+				mach_msg_size_t rcv_size,
+				mach_port_name_t rcv_name,
+				mach_msg_timeout_t timeout,
+				mach_port_name_t notify,
+				mach_msg_header_t *rcv_msg,
+				const struct darling_mach_msg_auxiliary *auxiliary)
+{
+	if (option & MACH_SEND_MSG)
+		mach_lazy_set_send(msg, send_size);
+	if (!(option & MACH_RCV_MSG))
+		return mach_msg_overwrite_aux(msg, option, send_size, rcv_size, rcv_name, timeout, notify, rcv_msg, auxiliary);
+
+	mach_lazy_set_receive_begin(rcv_name);
+	mach_msg_return_t result = mach_msg_overwrite_aux(msg, option, send_size, rcv_size, rcv_name, timeout, notify,
+		rcv_msg, auxiliary);
+	mach_lazy_set_receive_end(rcv_name);
+	return result;
 }
 
 mach_msg_return_t mach_msg_overwrite_trap_impl(mach_msg_header_t *msg, mach_msg_option_t option,
@@ -812,6 +837,7 @@ kern_return_t _kernelrpc_mach_port_destroy_trap_impl(
 				mach_port_name_t name
 )
 {
+	mach_lazy_set_forget(name);
 	int code = dserver_rpc_mach_port_destruct(target, name, 0, 0);
 
 	if (code < 0) {
@@ -844,6 +870,8 @@ kern_return_t _kernelrpc_mach_port_mod_refs_trap_impl(
 				mach_port_delta_t delta
 )
 {
+	if (right == MACH_PORT_RIGHT_RECEIVE || right == MACH_PORT_RIGHT_PORT_SET)
+		mach_lazy_set_forget(name);
 	int code = dserver_rpc_mach_port_mod_refs(target, name, right, delta);
 
 	if (code < 0) {
@@ -860,6 +888,7 @@ kern_return_t _kernelrpc_mach_port_move_member_trap_impl(
 				mach_port_name_t after
 )
 {
+	mach_lazy_set_forget(member);
 	int code = dserver_rpc_mach_port_move_member(target, member, after);
 
 	if (code < 0) {
@@ -893,12 +922,19 @@ kern_return_t _kernelrpc_mach_port_insert_member_trap_impl(
 				mach_port_name_t pset
 )
 {
+	const bool own = target == mach_task_self();
+	if (own && mach_lazy_set_insert(name, pset))
+		return KERN_SUCCESS;
+
 	int code = dserver_rpc_mach_port_insert_member(target, name, pset);
 
 	if (code < 0) {
 		__simple_printf("mach_port_insert_member failed (internally): %d\n", code);
 		__simple_abort();
 	}
+
+	if (own && code == KERN_SUCCESS)
+		mach_lazy_set_inserted(name, pset);
 
 	return code;
 }
@@ -909,12 +945,19 @@ kern_return_t _kernelrpc_mach_port_extract_member_trap_impl(
 				mach_port_name_t pset
 )
 {
+	const bool own = target == mach_task_self();
+	if (own && mach_lazy_set_remove(name, pset))
+		return KERN_SUCCESS;
+
 	int code = dserver_rpc_mach_port_extract_member(target, name, pset);
 
 	if (code < 0) {
 		__simple_printf("mach_port_extract_member failed (internally): %d\n", code);
 		__simple_abort();
 	}
+
+	if (own && code == KERN_SUCCESS)
+		mach_lazy_set_removed(name, pset);
 
 	return code;
 }
@@ -947,6 +990,7 @@ kern_return_t _kernelrpc_mach_port_destruct_trap_impl(
 				uint64_t guard
 )
 {
+	mach_lazy_set_forget(name);
 	int code = dserver_rpc_mach_port_destruct(target, name, srdelta, guard);
 
 	if (code < 0) {
@@ -1027,6 +1071,7 @@ kern_return_t _kernelrpc_mach_port_get_attributes_impl(
 	mach_msg_type_number_t* port_info_outCnt
 )
 {
+	mach_lazy_set_forget(name);
 	int code = dserver_rpc_mach_port_get_attributes(target, name, flavor, port_info_out, port_info_outCnt);
 
 #ifdef LINUX_ABI_GUEST_BIG_ENDIAN
