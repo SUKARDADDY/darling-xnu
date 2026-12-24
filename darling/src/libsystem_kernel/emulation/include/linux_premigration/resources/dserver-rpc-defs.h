@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include <sys/_types/_iovec_t.h>
 
+#include <darling/emulation/xnu_syscall/bsd/impl/network/connect.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/network/recvmsg.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/network/sendmsg.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/network/getsockopt.h>
@@ -97,7 +98,7 @@ long __dserver_rpc_guest_sendmsg(int socket, const dserver_rpc_hooks_msghdr_t* m
 long __dserver_rpc_guest_recvmsg(int socket, dserver_rpc_hooks_msghdr_t* message, int flags);
 #endif
 
-static long int dserver_rpc_hooks_send_message(int socket, const dserver_rpc_hooks_msghdr_t* message) {
+static long int dserver_rpc_hooks_send_raw(int socket, const dserver_rpc_hooks_msghdr_t* message) {
 #ifdef LINUX_ABI_GUEST_BIG_ENDIAN
 	return __dserver_rpc_guest_sendmsg(socket, message, 0);
 #elif defined(__NR_socketcall)
@@ -105,6 +106,24 @@ static long int dserver_rpc_hooks_send_message(int socket, const dserver_rpc_hoo
 #else
 	return LINUX_SYSCALL(__NR_sendmsg, socket, message, 0);
 #endif
+};
+
+// A send to an address looks the server's socket up by its path every time, more than half of the call. The thread's
+// socket is connected at its first send instead: a new one (a thread's, a fork child's) says so with ENOTCONN.
+static long int dserver_rpc_hooks_send_message(int socket, const dserver_rpc_hooks_msghdr_t* message) {
+	dserver_rpc_hooks_msghdr_t connected = *message;
+	connected.msg_name = NULL;
+	connected.msg_namelen = 0;
+	long int ret = dserver_rpc_hooks_send_raw(socket, &connected);
+	if (ret != -LINUX_ENOTCONN) {
+		return ret;
+	}
+#ifdef __NR_socketcall
+	LINUX_SOCKETCALL(LINUX_SYS_CONNECT, socket, message->msg_name, message->msg_namelen);
+#else
+	LINUX_SYSCALL(__NR_connect, socket, message->msg_name, message->msg_namelen);
+#endif
+	return dserver_rpc_hooks_send_raw(socket, message);
 };
 
 // x86Sim: how many times a thread looks for darlingserver's reply without waiting (recvmsg with MSG_DONTWAIT, then
