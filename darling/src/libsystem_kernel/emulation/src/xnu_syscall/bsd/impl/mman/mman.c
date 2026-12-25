@@ -358,6 +358,25 @@ _Static_assert(sizeof(struct dc_procmap_query) == 104, "PROCMAP_QUERY ABI");
 
 static int prot_bsd_to_linux(int prot);
 
+/* The mapping that holds `at`, or the next one above it, asked of the kernel on
+ * `fd` (/proc/self/maps, open): 1, 0 when there is none, or -1 when it can't
+ * tell (Linux before 6.11). */
+int __darling_next_mapping(int fd, unsigned long at, unsigned long* start, unsigned long* end, int* prot)
+{
+	struct dc_procmap_query q;
+	__builtin_memset(&q, 0, sizeof(q));
+	q.size = sizeof(q);
+	q.query_flags = DC_PROCMAP_COVERING_OR_NEXT;
+	q.query_addr = at;
+	int ret = LINUX_SYSCALL(__NR_ioctl, fd, DC_PROCMAP_QUERY, &q);
+	if (ret < 0)
+		return ret == -LINUX_ENOENT ? 0 : -1;
+	*start = q.vma_start;
+	*end = q.vma_end;
+	*prot = (int) (q.vma_flags & 7); /* readable/writable/executable = VM_PROT bits */
+	return 1;
+}
+
 void __darling_maxprot_clamp_current(unsigned long addr, unsigned long len, int max)
 {
 	unsigned long start, end;
@@ -373,20 +392,16 @@ void __darling_maxprot_clamp_current(unsigned long addr, unsigned long len, int 
 		return;
 	unsigned long at = start;
 	while (at < end) {
-		struct dc_procmap_query q;
-		__builtin_memset(&q, 0, sizeof(q));
-		q.size = sizeof(q);
-		q.query_flags = DC_PROCMAP_COVERING_OR_NEXT;
-		q.query_addr = at;
-		if (LINUX_SYSCALL(__NR_ioctl, fd, DC_PROCMAP_QUERY, &q) < 0 || q.vma_start >= end)
+		unsigned long vma_start, vma_end;
+		int cur;
+		if (__darling_next_mapping(fd, at, &vma_start, &vma_end, &cur) <= 0 || vma_start >= end)
 			break;
-		unsigned long lo = q.vma_start > start ? q.vma_start : start;
-		unsigned long hi = q.vma_end < end ? q.vma_end : end;
-		int cur = (int) (q.vma_flags & 7); /* readable/writable/executable = VM_PROT bits */
+		unsigned long lo = vma_start > start ? vma_start : start;
+		unsigned long hi = vma_end < end ? vma_end : end;
 		int lowered = cur & max;
 		if (lowered != cur)
 			LINUX_SYSCALL3(__NR_mprotect, lo, hi - lo, prot_bsd_to_linux(lowered));
-		at = q.vma_end;
+		at = vma_end;
 	}
 	LINUX_SYSCALL(__NR_close, fd);
 }
