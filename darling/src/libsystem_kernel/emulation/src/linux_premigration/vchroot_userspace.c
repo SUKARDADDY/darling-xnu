@@ -113,26 +113,33 @@ static bool icase_enabled = true;
 #define ICASE_CACHE_SETS 256
 #define ICASE_CACHE_WAYS 4
 #define ICASE_NAME_MAX 256
+#define ICASE_SHORT_MAX 64 /* with the NUL */
+#define ICASE_LONG_NAMES 64
 
 struct icase_cache_entry {
 	uint64_t dev;
 	uint64_t ino;
 	uint64_t mtime_sec;
-	uint64_t mtime_nsec;
 	uint64_t ctime_sec;
-	uint64_t ctime_nsec;
 	int64_t size;
-	uint64_t nlink;
+	uint32_t mtime_nsec;
+	uint32_t ctime_nsec;
+	uint32_t nlink;
 	uint32_t hash;
 	uint32_t last_used;
-	uint16_t stored_len;
+	uint16_t len;
 	bool valid;
 	bool found;
-	char key_name[ICASE_NAME_MAX];
-	char stored_name[ICASE_NAME_MAX];
+	/* found: the name as the directory has it, which is equivalent to the one that was asked for; else that one */
+	char name[];
 };
 
-static struct icase_cache_entry icase_cache[ICASE_CACHE_SETS][ICASE_CACHE_WAYS];
+/* The entries lie behind each other in the order they are first used, so a process has pages for the names it asked
+ * for only: as an array of sets with two names of 256 bytes in each entry they were 170 KB in every process. */
+static _Alignas(8) char icase_short[ICASE_CACHE_SETS * ICASE_CACHE_WAYS][sizeof(struct icase_cache_entry) + ICASE_SHORT_MAX];
+static _Alignas(8) char icase_long[ICASE_LONG_NAMES][sizeof(struct icase_cache_entry) + ICASE_NAME_MAX];
+static uint32_t icase_short_used = 0, icase_long_used = 0;
+static uint16_t icase_ways[ICASE_CACHE_SETS][ICASE_CACHE_WAYS]; /* number in icase_short + 1; 0: none yet */
 static volatile int icase_cache_lock = 0;
 static uint32_t icase_cache_clock = 0;
 
@@ -454,14 +461,39 @@ static bool icase_index_build(const char* parent_dir, const stat_t* dir_st)
 
 void vchroot_icase_postfork_child(void)
 {
-	for (int s = 0; s < ICASE_CACHE_SETS; s++) {
-		for (int w = 0; w < ICASE_CACHE_WAYS; w++)
-			icase_cache[s][w].valid = false;
-	}
+	for (uint32_t i = 0; i < icase_short_used; i++)
+		((struct icase_cache_entry*)icase_short[i])->valid = false;
+	for (uint32_t i = 0; i < icase_long_used; i++)
+		((struct icase_cache_entry*)icase_long[i])->valid = false;
 	icase_cache_clock = 0;
 	icase_index_reset_locked();
 	memset(icase_scan_counts, 0, sizeof(icase_scan_counts));
 	__atomic_store_n(&icase_cache_lock, 0, __ATOMIC_RELEASE);
+}
+
+/* The w-th entry a name can be in (hash: its icase_hash_key), or NULL after the last one */
+static struct icase_cache_entry* icase_entry(uint32_t hash, size_t comp_len, uint32_t w)
+{
+	if (comp_len >= ICASE_SHORT_MAX)
+		return w < icase_long_used ? (struct icase_cache_entry*)icase_long[w] : NULL;
+	if (w >= ICASE_CACHE_WAYS || !icase_ways[hash & (ICASE_CACHE_SETS - 1)][w])
+		return NULL;
+	return (struct icase_cache_entry*)icase_short[icase_ways[hash & (ICASE_CACHE_SETS - 1)][w] - 1];
+}
+
+/* One more entry for it, or NULL: it has all */
+static struct icase_cache_entry* icase_entry_new(uint32_t hash, size_t comp_len)
+{
+	if (comp_len >= ICASE_SHORT_MAX)
+		return icase_long_used < ICASE_LONG_NAMES ? (struct icase_cache_entry*)icase_long[icase_long_used++] : NULL;
+	uint16_t* ways = icase_ways[hash & (ICASE_CACHE_SETS - 1)];
+	for (int w = 0; w < ICASE_CACHE_WAYS; w++) {
+		if (!ways[w]) {
+			ways[w] = (uint16_t)++icase_short_used;
+			return (struct icase_cache_entry*)icase_short[ways[w] - 1];
+		}
+	}
+	return NULL;
 }
 
 static bool icase_cache_lookup(const stat_t* dir_st, const char* comp,
@@ -473,7 +505,7 @@ static bool icase_cache_lookup(const stat_t* dir_st, const char* comp,
 	uint64_t dev = (uint64_t)dir_st->st_dev;
 	uint64_t ino = (uint64_t)dir_st->st_ino;
 	uint32_t hash = icase_hash_key(dev, ino, comp);
-	uint32_t set = hash & (ICASE_CACHE_SETS - 1);
+	size_t comp_len = strlen(comp);
 	bool hit = false;
 
 	if (!icase_trylock_bounded())
@@ -484,22 +516,22 @@ static bool icase_cache_lookup(const stat_t* dir_st, const char* comp,
 		icase_unlock();
 		return true;
 	}
-	for (int w = 0; w < ICASE_CACHE_WAYS; w++) {
-		struct icase_cache_entry* e = &icase_cache[set][w];
+	struct icase_cache_entry* e;
+	for (uint32_t w = 0; (e = icase_entry(hash, comp_len, w)) != NULL; w++) {
 		if (!e->valid || e->hash != hash || e->dev != dev || e->ino != ino)
 			continue;
-		if (e->mtime_sec != m_sec || e->mtime_nsec != m_nsec ||
-		    e->ctime_sec != c_sec || e->ctime_nsec != c_nsec ||
-		    e->size != size || e->nlink != nlink) {
+		if (e->mtime_sec != m_sec || e->mtime_nsec != (uint32_t)m_nsec ||
+		    e->ctime_sec != c_sec || e->ctime_nsec != (uint32_t)c_nsec ||
+		    e->size != size || e->nlink != (uint32_t)nlink) {
 			e->valid = false;
 			continue;
 		}
-		if (darling_names_equivalent(e->key_name, comp)) {
+		if (darling_names_equivalent(e->name, comp)) {
 			e->last_used = ++icase_cache_clock;
 			*out_found = e->found;
 			if (e->found) {
-				*out_len = e->stored_len;
-				memcpy(out_name, e->stored_name, e->stored_len + 1);
+				*out_len = e->len;
+				memcpy(out_name, e->name, e->len + 1);
 			}
 			hit = true;
 			break;
@@ -514,8 +546,8 @@ static void icase_cache_insert(const stat_t* dir_st, const char* comp, size_t co
 {
 	if (comp_len == 0 || comp_len >= ICASE_NAME_MAX)
 		return;
-	if (found && stored_len >= ICASE_NAME_MAX)
-		return;
+	if (found && stored_len >= (comp_len < ICASE_SHORT_MAX ? ICASE_SHORT_MAX : ICASE_NAME_MAX))
+		return; /* (it is not longer than what was asked for but in another normalization form) */
 
 	uint64_t m_sec, m_nsec, c_sec, c_nsec, nlink;
 	int64_t size;
@@ -536,49 +568,37 @@ static void icase_cache_insert(const stat_t* dir_st, const char* comp, size_t co
 	uint64_t dev = (uint64_t)dir_st->st_dev;
 	uint64_t ino = (uint64_t)dir_st->st_ino;
 	uint32_t hash = icase_hash_key(dev, ino, comp);
-	uint32_t set = hash & (ICASE_CACHE_SETS - 1);
 
 	if (!icase_trylock_bounded())
 		return;
-	int victim = 0;
-	uint32_t oldest = UINT32_MAX;
-	for (int w = 0; w < ICASE_CACHE_WAYS; w++) {
-		struct icase_cache_entry* e = &icase_cache[set][w];
-		if (!e->valid) {
-			victim = w;
-			break;
-		}
-		if (e->hash == hash && e->dev == dev && e->ino == ino &&
-		    darling_names_equivalent(e->key_name, comp)) {
-			victim = w;
-			break;
-		}
-		if (e->last_used < oldest) {
-			oldest = e->last_used;
-			victim = w;
-		}
+	struct icase_cache_entry* dst = NULL;
+	struct icase_cache_entry* oldest = NULL;
+	struct icase_cache_entry* e;
+	for (uint32_t w = 0; !dst && (e = icase_entry(hash, comp_len, w)) != NULL; w++) {
+		if (!e->valid || (e->hash == hash && e->dev == dev && e->ino == ino && darling_names_equivalent(e->name, comp)))
+			dst = e;
+		else if (!oldest || e->last_used < oldest->last_used)
+			oldest = e;
 	}
-
-	struct icase_cache_entry* dst = &icase_cache[set][victim];
+	if (!dst)
+		dst = icase_entry_new(hash, comp_len);
+	if (!dst)
+		dst = oldest;
 	dst->dev = dev;
 	dst->ino = ino;
 	dst->mtime_sec = m_sec;
-	dst->mtime_nsec = m_nsec;
+	dst->mtime_nsec = (uint32_t)m_nsec;
 	dst->ctime_sec = c_sec;
-	dst->ctime_nsec = c_nsec;
+	dst->ctime_nsec = (uint32_t)c_nsec;
 	dst->size = size;
-	dst->nlink = nlink;
+	dst->nlink = (uint32_t)nlink;
 	dst->hash = hash;
 	dst->last_used = ++icase_cache_clock;
 	dst->valid = true;
 	dst->found = found;
-	memcpy(dst->key_name, comp, comp_len + 1);
-	if (found) {
-		dst->stored_len = (uint16_t)stored_len;
-		memcpy(dst->stored_name, stored_name, stored_len + 1);
-	} else {
-		dst->stored_len = 0;
-	}
+	dst->len = (uint16_t)(found ? stored_len : comp_len);
+	memcpy(dst->name, found ? stored_name : comp, dst->len);
+	dst->name[dst->len] = 0;
 	icase_unlock();
 }
 
