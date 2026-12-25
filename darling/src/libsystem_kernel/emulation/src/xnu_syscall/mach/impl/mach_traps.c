@@ -590,6 +590,8 @@ kern_return_t _kernelrpc_mach_vm_purgable_control_trap_impl(
 
 // x86Sim (Align 1): set_maximum for _kernelrpc_mach_vm_protect_trap: each mapping of [start, end) (from
 // /proc/self/maps) gets its current protection & max. KERN_INVALID_ADDRESS if part of the range is unmapped (XNU).
+// The kernel is asked for one mapping at a time: CoreGraphics makes this call for every picture it wraps
+// (CGDataProviderCreateWithCopyOfData), and the text up to the range is thousands of lines in an app, 1.6 ms a call.
 static kern_return_t x86sim_protect_max(unsigned long start, unsigned long end, int max)
 {
 	struct simple_readline_buf rbuf;
@@ -598,8 +600,22 @@ static kern_return_t x86sim_protect_max(unsigned long start, unsigned long end, 
 	int fd = LINUX_SYSCALL(__NR_open, "/proc/self/maps", 0 /* O_RDONLY */);
 	if (fd < 0)
 		return KERN_SUCCESS; // can't look: leave it as is (never grant)
+	int found = 1;
+	while (covered < end)
+	{
+		unsigned long lo, hi;
+		int cur;
+		found = __darling_next_mapping(fd, covered, &lo, &hi, &cur);
+		if (found <= 0 || lo > covered)
+			break; // can't tell, or a hole
+		unsigned long b = hi < end ? hi : end;
+		if ((cur & max) != cur)
+			mprotect((void*)covered, b - covered, cur & max);
+		covered = b;
+	}
+	// an older kernel (before 6.11): the text, from where the loop above stopped
 	__simple_readline_init(&rbuf);
-	while (covered < end && __simple_readline(fd, &rbuf, line, sizeof(line)))
+	while (found < 0 && covered < end && __simple_readline(fd, &rbuf, line, sizeof(line)))
 	{
 		const char* p;
 		unsigned long lo = __simple_atoi16(line, &p);
