@@ -13,6 +13,7 @@
 #include <darling/emulation/xnu_syscall/bsd/helper/network/sockextra.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/select/select.h>
 #include <darling/emulation/xnu_syscall/bsd/helper/bpf/bpf_device.h>
+#include <darling/emulation/xnu_syscall/bsd/helper/misc/fd_confined.h>
 #include <darling/emulation/xnu_syscall/bsd/helper/network/nosigpipe.h>
 #include <darling/emulation/xnu_syscall/bsd/helper/network/sockopt_extra.h>
 #include <darling/emulation/xnu_syscall/bsd/impl/kqueue/kqueue.h>
@@ -48,6 +49,7 @@ long sys_close_nocancel(int fd)
 	// Forget BPF device state first, so that a descriptor number reused by
 	// another thread right after the close is not taken for the device.
 	bpf_device_close(fd);
+	fd_confined_close(fd);
 	sockopt_extra_closed(fd);
 
 	ret = LINUX_SYSCALL1(__NR_close, fd);
@@ -62,6 +64,7 @@ long close_internal(int fd)
 	int ret;
 
 	socket_nosigpipe_close(fd);
+	fd_confined_close(fd);
 
 	ret = LINUX_SYSCALL1(__NR_close, fd);
 	if (ret < 0)
