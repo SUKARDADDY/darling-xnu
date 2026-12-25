@@ -387,7 +387,6 @@ void* __bsd_syscall_table[BSD_SYSCALL_TABLE_SIZE] = {
 	[204] = sys_munlock,
 	[216] = sys_open_dprotected_np,
 	[218] = sys_openat_dprotected_np,
-	[217] = sys_fsgetpath_ext,
 	[219] = sys_fstatv,
 	[220] = sys_getattrlist,
 	[221] = sys_setattrlist,

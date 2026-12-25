@@ -2,9 +2,7 @@
 #define LINUX_FSGETPATH_H
 #include <stdint.h>
 
-long sys_fsgetpath(char* buf, unsigned long size, const void* fsid, unsigned long long objid);
-long sys_fsgetpath_ext(char* buf, unsigned long size, const void* fsid, unsigned long long objid,
-		unsigned int options);
+long sys_fsgetpath(const char* buf, unsigned long size, void* fsid, unsigned long long objid);
 
 // x86Sim: getattrlist remembers (fsid, file ID) -> path for the IDs it hands out, so fsgetpath can
 // resolve them (Linux has no inode -> path lookup); volumes then advertise VOL_CAP_FMT_PATH_FROM_ID
