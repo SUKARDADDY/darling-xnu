@@ -93,6 +93,7 @@ __darling_libkernel_init(_libkernel_functions_t fns,
 extern void psynch_inproc_init(const char* envp[]);
 // reads the kill switch of in-process Mach messaging (emulation/.../mach/impl/mach_sq.c)
 extern void mach_sq_init(const char* envp[]);
+extern void mach_lazy_set_init(const char* envp[]);
 // how long a thread looks for darlingserver's reply before it sleeps (emulation/.../resources/dserver-rpc-defs.c)
 extern void dserver_rpc_spin_init(const char* envp[]);
 // reads the switch of the arm64 instruction emulation (emulation/.../signal/arm64_insn_emu.c)
@@ -128,6 +129,7 @@ __libkernel_init(_libkernel_functions_t fns,
 	sigexc_setup();
 	psynch_inproc_init(envp);
 	mach_sq_init(envp);
+	mach_lazy_set_init(envp);
 	dserver_rpc_spin_init(envp);
 	arm64_insn_emu_init(envp);
 #else

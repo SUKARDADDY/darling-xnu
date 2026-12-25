@@ -8,11 +8,13 @@
 #include <darling/emulation/xnu_syscall/bsd/helper/network/sostate.h>
 #include <darling/emulation/conversion/signal/duct_signals.h>
 #include <darling/emulation/linux_premigration/signal/sigexc.h>
+#include <darling/emulation/xnu_syscall/mach/impl/mach_lazy_set.h>
 
 #include <darlingserver/rpc.h>
 #include <darling/emulation/common/internal_fd.h>
 
 int _dserver_rpc_kqchan_mach_port_open_4libkqueue(uint32_t port_name, void* receive_buffer, uint64_t receive_buffer_size, uint64_t saved_filter_flags, int* out_socket) {
+	mach_lazy_set_watch(port_name);
 	return dserver_rpc_kqchan_mach_port_open(port_name, receive_buffer, receive_buffer_size, saved_filter_flags, out_socket);
 };
 
