@@ -472,12 +472,6 @@ static long sys_fcntl_common(int fd, int cmd, long arg, bool cancelable)
 			// Storage-control commands whose contract has a Linux host
 			// analogue. The helper returns the Darwin errno directly.
 			return darling_fstore_passthrough(fd, (unsigned long) cmd, (void*) arg);
-		// F_SETCONFINED / F_GETCONFINED (95, 96): a confined descriptor may not be sent to another process (SQLite
-		// sets it on its database files). Nothing sends descriptors behind a program's back here: accepted, never set.
-		case 95:
-			return 0;
-		case 96:
-			return 0;
 		// F_GETPATH_NOFIRMLINK: there are no firmlinks here
 		case 102:
 			ret = fdpath(fd, arg, MAXPATHLEN);
